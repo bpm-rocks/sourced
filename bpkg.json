@@ -1,0 +1,11 @@
+{
+  "name": "sourced",
+  "version": "1.0.0",
+  "description": "Tell whether a Bash file was sourced or run as a program.",
+  "repo": "bpm-rocks/sourced",
+  "license": "MIT",
+  "global": false,
+  "files": [
+    "libsourced"
+  ]
+}
