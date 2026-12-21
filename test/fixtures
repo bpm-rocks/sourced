@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Helpers shared by the test files. Sourced from unittest::setup, which
+# sets lib (the library file) and tempDir (where the fixtures go).
+#
+# shellcheck disable=SC2154
+
+# Writes a fixture script into the temporary directory. The script loads the
+# library first, then runs the code given.
+#
+# $1 - File name, relative to the temporary directory.
+# $2 - Code to put after loading the library.
+fixture::write() {
+    printf '%s\n' '#!/usr/bin/env bash' ". \"$lib\"" "$2" > "$tempDir/$1"
+}
+
+# Writes a fixture script without loading the library.
+#
+# $1 - File name, relative to the temporary directory.
+# $2 - Code for the script.
+fixture::writeRaw() {
+    printf '%s\n' '#!/usr/bin/env bash' "$2" > "$tempDir/$1"
+}

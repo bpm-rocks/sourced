@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+
+# The fixture scripts are written at run time, so ShellCheck can not follow
+# them. The code in single quotes runs in other shells on purpose. lib and
+# tempDir are also read by the helpers in ./fixtures.
+# shellcheck disable=SC1091,SC2016,SC2034
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ./fixtures
+    lib=$(cd .. && pwd)/libsourced
+    tempDir=$(mktemp -d "${TMPDIR:-/tmp}/sourced-test.XXXXXX") || return 1
+    unset BASH_ENV
+}
+
+unittest::teardown() {
+    rm -rf "$tempDir"
+}
+
+unittest::case::run-inside-a-function() {
+    fixture::write prog '
+        report() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        report'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::run-three-functions-deep() {
+    fixture::write prog '
+        one() { two; }
+        two() { three; }
+        three() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        one'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::sourced-inside-a-function() {
+    fixture::write lib2 '
+        report() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        report'
+    [[ "$(bash -c 'source "$1"' _ "$tempDir/lib2")" == sourced ]]
+}
+
+unittest::case::sourced-three-functions-deep() {
+    fixture::write lib2 '
+        one() { two; }
+        two() { three; }
+        three() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        one'
+    fixture::writeRaw prog '. "${0%/*}/lib2"'
+    [[ "$(bash "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::user-main-in-a-run-file() {
+    fixture::write prog '
+        main() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        main'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::user-main-in-a-sourced-file() {
+    fixture::write lib2 '
+        main() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        main'
+    [[ "$(bash -c 'source "$1"' _ "$tempDir/lib2")" == sourced ]]
+}
+
+unittest::case::user-main-in-a-file-sourced-by-a-script() {
+    fixture::write lib2 '
+        main() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        main'
+    fixture::writeRaw prog '. "${0%/*}/lib2"'
+    [[ "$(bash "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::user-main-calling-main() {
+    fixture::write prog '
+        inner() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        main() {
+            inner
+        }
+        main'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::user-main-from-standard-input() {
+    fixture::write prog '
+        main() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        main'
+    [[ "$(bash < "$tempDir/prog")" == run ]]
+}
+
+unittest::case::function-from-a-sourced-file-called-by-the-script() {
+    # The answer is for the file whose code calls sourced::isSourced: the
+    # sourced file only defines report, and the script calls it after the
+    # file finished loading, so there is no "source" frame left.
+    fixture::write lib2 '
+        report() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }'
+    fixture::writeRaw prog '
+        . "${0%/*}/lib2"
+        report'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}

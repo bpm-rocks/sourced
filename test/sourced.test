@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+
+# The fixture scripts are written at run time, so ShellCheck can not follow
+# them. The code in single quotes runs in other shells on purpose. lib and
+# tempDir are also read by the helpers in ./fixtures.
+# shellcheck disable=SC1091,SC2016,SC2034
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ./fixtures
+    lib=$(cd .. && pwd)/libsourced
+    tempDir=$(mktemp -d "${TMPDIR:-/tmp}/sourced-test.XXXXXX") || return 1
+    unset BASH_ENV
+}
+
+unittest::teardown() {
+    rm -rf "$tempDir"
+}
+
+unittest::case::sourced-from-bash-c() {
+    fixture::write lib2 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    [[ "$(bash -c 'source "$1"' _ "$tempDir/lib2")" == sourced ]]
+}
+
+unittest::case::dot-sourced-from-bash-c() {
+    fixture::write lib2 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    [[ "$(bash -c '. "$1"' _ "$tempDir/lib2")" == sourced ]]
+}
+
+unittest::case::sourced-from-a-script() {
+    fixture::write lib2 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    fixture::writeRaw prog '. "${0%/*}/lib2"'
+    [[ "$(bash "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::script-after-sourcing() {
+    # The script that sourced another file is still the program being run.
+    fixture::writeRaw lib2 'true'
+    fixture::write prog '
+        . "${0%/*}/lib2"
+        if sourced::isSourced; then echo sourced; else echo run; fi'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::sourced-from-a-function-in-a-script() {
+    fixture::write lib2 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    fixture::writeRaw prog '
+        load() {
+            . "${0%/*}/lib2"
+        }
+        load'
+    [[ "$(bash "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::sourced-twice-deep() {
+    fixture::write lib3 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    fixture::writeRaw lib2 '. "${BASH_SOURCE[0]%/*}/lib3"'
+    fixture::writeRaw prog '. "${0%/*}/lib2"'
+    [[ "$(bash "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::sourced-from-standard-input() {
+    fixture::write lib2 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    fixture::writeRaw prog '. "$1"'
+    [[ "$(bash -s "$tempDir/lib2" < "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::sourced-from-a-heredoc() {
+    fixture::writeRaw prog "
+        . /dev/stdin <<'HEREDOC'
+            . \"$lib\"
+            if sourced::isSourced; then echo sourced; else echo run; fi
+HEREDOC"
+    [[ "$(bash "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::sourced-with-strict-options() {
+    fixture::write lib2 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    fixture::writeRaw prog '
+        set -euo pipefail
+        . "${0%/*}/lib2"'
+    [[ "$(bash "$tempDir/prog")" == sourced ]]
+}
+
+unittest::case::main-guard-skips-main() {
+    fixture::write lib2 '
+        main() {
+            echo "main"
+        }
+
+        sourced::isSourced || main "$@"
+        echo loaded'
+    [[ "$(bash -c 'source "$1"' _ "$tempDir/lib2")" == loaded ]]
+}

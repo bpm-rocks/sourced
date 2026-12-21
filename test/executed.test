@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+
+# The fixture scripts are written at run time, so ShellCheck can not follow
+# them. The code in single quotes runs in other shells on purpose. lib and
+# tempDir are also read by the helpers in ./fixtures.
+# shellcheck disable=SC1091,SC2016,SC2034
+. bpm
+bpm::include unittest
+unittest::run
+
+unittest::setup() {
+    . ./fixtures
+    lib=$(cd .. && pwd)/libsourced
+    tempDir=$(mktemp -d "${TMPDIR:-/tmp}/sourced-test.XXXXXX") || return 1
+    unset BASH_ENV
+}
+
+unittest::teardown() {
+    rm -rf "$tempDir"
+}
+
+unittest::case::run-with-bash() {
+    fixture::write prog 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::run-directly() {
+    fixture::write prog 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    chmod 755 "$tempDir/prog"
+    [[ "$("$tempDir/prog")" == run ]]
+}
+
+unittest::case::run-from-standard-input() {
+    fixture::write prog 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    [[ "$(bash < "$tempDir/prog")" == run ]]
+}
+
+unittest::case::run-from-standard-input-in-a-function() {
+    fixture::write prog '
+        report() {
+            if sourced::isSourced; then echo sourced; else echo run; fi
+        }
+        report'
+    [[ "$(bash < "$tempDir/prog")" == run ]]
+}
+
+unittest::case::run-with-another-name() {
+    fixture::write prog 'if sourced::isSourced; then echo sourced; else echo run; fi'
+    [[ "$(exec -a other bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::run-with-arguments() {
+    fixture::write prog 'if sourced::isSourced; then echo sourced; else echo "run $#"; fi'
+    [[ "$(bash "$tempDir/prog" one two)" == "run 2" ]]
+}
+
+unittest::case::run-with-strict-options() {
+    fixture::write prog '
+        set -euo pipefail
+        if sourced::isSourced; then echo sourced; else echo run; fi'
+    [[ "$(bash "$tempDir/prog")" == run ]]
+}
+
+unittest::case::run-from-bash-c() {
+    # Code given to bash -c is not a file, so it counts as being run.
+    [[ "$(bash -c ". \"$lib\"; if sourced::isSourced; then echo sourced; else echo run; fi")" == run ]]
+}
+
+unittest::case::main-guard-runs-main() {
+    fixture::write prog '
+        main() {
+            echo "main $*"
+        }
+
+        sourced::isSourced || main "$@"'
+    [[ "$(bash "$tempDir/prog" a b)" == "main a b" ]]
+}
